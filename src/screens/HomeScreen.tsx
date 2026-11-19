@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   TextInput,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -22,7 +23,18 @@ interface Props {
   onOpenTransactions: () => void;
 }
 
-type Tab = 'home' | 'stats' | 'transfers' | 'savings' | 'profile';
+type Tab = 'home' | 'stats' | 'transfers' | 'savings' | 'profile' | 'currency';
+
+interface CurrencyApiResponse {
+  result: string;
+  base_code: string;
+  time_last_update_utc: string;
+  rates: {
+    USD: number;
+    EUR: number;
+    RUB: number;
+  };
+}
 
 export const HomeScreen = ({
   onAddTransaction,
@@ -63,14 +75,28 @@ export const HomeScreen = ({
   const [editTitle, setEditTitle] = useState('');
   const [editTarget, setEditTarget] = useState('');
 
+  // ВАЛЮТА БАҒАМЫ
+  const [currencyRates, setCurrencyRates] =
+    useState<CurrencyApiResponse | null>(null);
+  const [currencyLoading, setCurrencyLoading] = useState(false);
+  const [currencyError, setCurrencyError] = useState('');
+
   const isRu = language === 'ru';
   const isKk = language === 'kk';
 
-  const label = (kk: string, ru: string, en: string) =>
-    isRu ? ru : isKk ? kk : en;
+  const label = (kk: string, ru: string, en: string) => {
+    if (isRu) return ru;
+    if (isKk) return kk;
+    return en;
+  };
 
   const formatMoney = (amount: number) =>
     `${amount.toLocaleString('ru-RU')} ₸`;
+
+  const formatDate = (date: string) =>
+    new Date(date).toLocaleDateString(
+      isRu ? 'ru-RU' : isKk ? 'kk-KZ' : 'en-US'
+    );
 
   const formatDateTime = (date: string) =>
     new Date(date).toLocaleString(
@@ -83,6 +109,46 @@ export const HomeScreen = ({
         minute: '2-digit',
       }
     );
+
+  // ВАЛЮТА БАҒАМЫН ЖҮКТЕУ
+  const loadCurrencyRates = async () => {
+    try {
+      setCurrencyLoading(true);
+      setCurrencyError('');
+
+      const response = await fetch(
+        'https://open.er-api.com/v6/latest/KZT'
+      );
+
+      if (!response.ok) {
+        throw new Error('Network error');
+      }
+
+      const data: CurrencyApiResponse = await response.json();
+
+      if (data.result !== 'success') {
+        throw new Error('Currency data unavailable');
+      }
+
+      setCurrencyRates(data);
+    } catch (error) {
+      setCurrencyError(
+        label(
+          'Валюта бағамын жүктеу мүмкін болмады. Интернетті тексер.',
+          'Не удалось загрузить курс валют. Проверьте интернет.',
+          'Could not load currency rates. Check your internet connection.'
+        )
+      );
+    } finally {
+      setCurrencyLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'currency' && !currencyRates) {
+      loadCurrencyRates();
+    }
+  }, [activeTab]);
 
   const getTransactionTitle = (item: typeof transactions[number]) => {
     if (item.type === 'transfer_in') {
@@ -122,6 +188,7 @@ export const HomeScreen = ({
   const isPositive = (type: string) =>
     type === 'income' || type === 'transfer_in';
 
+  // ОПЕРАЦИЯЛАР
   const renderTransaction = (item: typeof transactions[number]) => (
     <View style={styles.txItem} key={item.id}>
       <View style={styles.txIcon}>
@@ -133,7 +200,7 @@ export const HomeScreen = ({
               ? 'cart-outline'
               : 'swap-horizontal-outline'
           }
-          size={25}
+          size={24}
           color={colors.primary}
         />
       </View>
@@ -144,15 +211,15 @@ export const HomeScreen = ({
         </Text>
 
         <Text style={styles.txDate}>
-          {getTransactionType(item.type)} ·{' '}
-          {new Date(item.date).toLocaleDateString(
-            isRu ? 'ru-RU' : isKk ? 'kk-KZ' : 'en-US'
-          )}
+          {getTransactionType(item.type)} · {formatDate(item.date)}
         </Text>
       </View>
 
       <Text
-        style={isPositive(item.type) ? styles.txIncome : styles.txExpense}
+        style={[
+          styles.txAmount,
+          isPositive(item.type) ? styles.txIncome : styles.txExpense,
+        ]}
         numberOfLines={1}
       >
         {isPositive(item.type) ? '+' : '-'}
@@ -161,6 +228,7 @@ export const HomeScreen = ({
     </View>
   );
 
+  // БАСТЫ БЕТ
   const renderHome = () => (
     <>
       <View style={styles.header}>
@@ -177,7 +245,7 @@ export const HomeScreen = ({
         </Text>
       </View>
 
-      <View style={styles.card}>
+      <View style={styles.balanceCard}>
         <Text style={styles.cardTitle}>{t('balance')}</Text>
 
         <Text style={styles.cardBalance}>
@@ -189,6 +257,7 @@ export const HomeScreen = ({
             <Text style={styles.statLabel}>
               ↓ {t('income')}
             </Text>
+
             <Text style={styles.statIncome}>
               + {formatMoney(totalIncome)}
             </Text>
@@ -200,6 +269,7 @@ export const HomeScreen = ({
             <Text style={styles.statLabel}>
               ↑ {t('expense')}
             </Text>
+
             <Text style={styles.statExpense}>
               - {formatMoney(totalExpense)}
             </Text>
@@ -207,71 +277,228 @@ export const HomeScreen = ({
         </View>
       </View>
 
-      <TouchableOpacity
-        style={styles.addButton}
-        onPress={onAddTransaction}
-        activeOpacity={0.8}
-      >
-        <Ionicons name="add-circle-outline" size={22} color="#FFFFFF" />
-        <Text style={styles.addButtonText}>
-          {label('Операция қосу', 'Добавить операцию', 'Add transaction')}
-        </Text>
-      </TouchableOpacity>
+      {/* ЕКІ БАТЫРМА БІР ҚАТАРДА */}
+      <View style={styles.mainButtonsRow}>
+        <TouchableOpacity
+          style={[styles.mainActionButton, styles.addButton]}
+          onPress={onAddTransaction}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="add-circle-outline" size={21} color="#FFFFFF" />
 
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
-            {t('recent')}
+          <Text style={styles.mainActionText}>
+            {label('Операция қосу', 'Добавить операцию', 'Add transaction')}
           </Text>
+        </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.allButton}
-            onPress={onOpenTransactions}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.allButtonText}>
-              {label('Барлығы', 'Все', 'See all')}
-            </Text>
-            <Ionicons
-              name="chevron-forward"
-              size={16}
-              color={colors.primary}
-            />
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity
+          style={[styles.mainActionButton, styles.currencyButton]}
+          onPress={() => setActiveTab('currency')}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="trending-up-outline" size={21} color="#FFFFFF" />
 
-        {loading ? (
-          <Text style={styles.emptyText}>
-            {label('Жүктелуде...', 'Загрузка...', 'Loading...')}
+          <Text style={styles.mainActionText}>
+            {label('Валюта бағамы', 'Курс валют', 'Exchange rates')}
           </Text>
-        ) : transactions.length === 0 ? (
-          <Text style={styles.emptyText}>
-            {label(
-              'Әзірге операция жоқ. Бірінші операцияңызды қосыңыз.',
-              'Операций пока нет. Добавьте первую операцию.',
-              'No transactions yet. Add your first transaction.'
-            )}
-          </Text>
-        ) : (
-          transactions.slice(0, 10).map(renderTransaction)
-        )}
+        </TouchableOpacity>
       </View>
+
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>
+          {t('recent')}
+        </Text>
+
+        <TouchableOpacity
+          style={styles.allButton}
+          onPress={onOpenTransactions}
+        >
+          <Text style={styles.allButtonText}>
+            {label('Барлығы', 'Все', 'See all')}
+          </Text>
+
+          <Ionicons name="chevron-forward" size={15} color={colors.primary} />
+        </TouchableOpacity>
+      </View>
+
+      {loading ? (
+        <Text style={styles.emptyText}>
+          {label('Жүктелуде...', 'Загрузка...', 'Loading...')}
+        </Text>
+      ) : transactions.length === 0 ? (
+        <Text style={styles.emptyText}>
+          {label(
+            'Әзірге операция жоқ. Бірінші операцияңызды қосыңыз.',
+            'Операций пока нет. Добавьте первую операцию.',
+            'No transactions yet. Add your first transaction.'
+          )}
+        </Text>
+      ) : (
+        transactions.slice(0, 10).map(renderTransaction)
+      )}
     </>
   );
 
+  // ВАЛЮТА БАҒАМЫ БЕТІ
+  const renderCurrency = () => {
+    const currencies = [
+      {
+        code: 'USD',
+        name: label('АҚШ доллары', 'Доллар США', 'US Dollar'),
+        flag: '🇺🇸',
+        rate: currencyRates?.rates.USD,
+      },
+      {
+        code: 'EUR',
+        name: label('Еуро', 'Евро', 'Euro'),
+        flag: '🇪🇺',
+        rate: currencyRates?.rates.EUR,
+      },
+      {
+        code: 'RUB',
+        name: label('Ресей рублі', 'Российский рубль', 'Russian Ruble'),
+        flag: '🇷🇺',
+        rate: currencyRates?.rates.RUB,
+      },
+    ];
+
+    return (
+      <View>
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={() => setActiveTab('home')}
+        >
+          <Ionicons name="arrow-back" size={21} color={colors.primary} />
+          <Text style={styles.backButtonText}>
+            {label('Басты бет', 'Главная', 'Home')}
+          </Text>
+        </TouchableOpacity>
+
+        <Text style={styles.pageTitle}>
+          {label('Валюта бағамы', 'Курс валют', 'Exchange rates')}
+        </Text>
+
+        <View style={styles.currencyInfoCard}>
+          <Ionicons name="globe-outline" size={35} color={colors.primary} />
+
+          <Text style={styles.currencyInfoTitle}>
+            {label(
+              'Теңгеге шаққандағы бағам',
+              'Курс по отношению к тенге',
+              'Exchange rate against tenge'
+            )}
+          </Text>
+
+          <Text style={styles.currencyInfoSubtitle}>
+            {label(
+              '1 шетел валютасының теңгедегі құны',
+              'Стоимость 1 единицы валюты в тенге',
+              'Value of 1 foreign currency unit in KZT'
+            )}
+          </Text>
+        </View>
+
+        {currencyLoading && !currencyRates ? (
+          <View style={styles.currencyLoading}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={styles.emptyText}>
+              {label('Бағам жүктелуде...', 'Загрузка курса...', 'Loading rates...')}
+            </Text>
+          </View>
+        ) : null}
+
+        {currencyError ? (
+          <View style={styles.currencyError}>
+            <Ionicons name="alert-circle-outline" size={22} color="#C62828" />
+            <Text style={styles.currencyErrorText}>{currencyError}</Text>
+          </View>
+        ) : null}
+
+        {currencyRates && currencies.map(currency => {
+          const tengeRate =
+            currency.rate && currency.rate > 0
+              ? 1 / currency.rate
+              : 0;
+
+          return (
+            <View style={styles.currencyCard} key={currency.code}>
+              <View style={styles.currencyLeft}>
+                <Text style={styles.currencyFlag}>{currency.flag}</Text>
+
+                <View>
+                  <Text style={styles.currencyCode}>
+                    {currency.code}
+                  </Text>
+                  <Text style={styles.currencyName}>
+                    {currency.name}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.currencyRight}>
+                <Text style={styles.currencyValue}>
+                  {tengeRate.toLocaleString('ru-RU', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })} ₸
+                </Text>
+                <Text style={styles.currencyUnit}>
+                  1 {currency.code}
+                </Text>
+              </View>
+            </View>
+          );
+        })}
+
+        {currencyRates ? (
+          <Text style={styles.currencyUpdateText}>
+            {label('Соңғы жаңарту:', 'Последнее обновление:', 'Last updated:')}{' '}
+            {currencyRates.time_last_update_utc}
+          </Text>
+        ) : null}
+
+        <TouchableOpacity
+          style={styles.refreshButton}
+          onPress={loadCurrencyRates}
+          disabled={currencyLoading}
+          activeOpacity={0.8}
+        >
+          {currencyLoading ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Ionicons name="refresh-outline" size={21} color="#FFFFFF" />
+          )}
+
+          <Text style={styles.refreshButtonText}>
+            {label('Бағамды жаңарту', 'Обновить курс', 'Refresh rates')}
+          </Text>
+        </TouchableOpacity>
+
+        <Text style={styles.currencyDisclaimer}>
+          {label(
+            'Ескерту: бағам ақпараттық мақсатта көрсетіледі және өзгеруі мүмкін.',
+            'Примечание: курс приведён для информации и может изменяться.',
+            'Note: rates are for information only and may change.'
+          )}
+        </Text>
+      </View>
+    );
+  };
+
+  // СТАТИСТИКА
   const renderStats = () => (
     <View>
       <Text style={styles.pageTitle}>
         {label('Статистика', 'Статистика', 'Statistics')}
       </Text>
 
-      <View style={styles.card}>
+      <View style={styles.balanceCard}>
         <Text style={styles.cardTitle}>{t('balance')}</Text>
         <Text style={styles.cardBalance}>{formatMoney(balance)}</Text>
       </View>
 
       <View style={styles.infoCard}>
-        <Ionicons name="trending-up" size={25} color="#2E7D32" />
+        <Ionicons name="trending-up" size={26} color="#2E7D32" />
         <Text style={styles.infoTitle}>{t('income')}</Text>
         <Text style={styles.statIncomeLarge}>
           + {formatMoney(totalIncome)}
@@ -279,7 +506,7 @@ export const HomeScreen = ({
       </View>
 
       <View style={styles.infoCard}>
-        <Ionicons name="trending-down" size={25} color="#C62828" />
+        <Ionicons name="trending-down" size={26} color="#C62828" />
         <Text style={styles.infoTitle}>{t('expense')}</Text>
         <Text style={styles.statExpenseLarge}>
           - {formatMoney(totalExpense)}
@@ -287,16 +514,18 @@ export const HomeScreen = ({
       </View>
 
       <View style={styles.infoCard}>
+        <Ionicons name="receipt-outline" size={26} color={colors.primary} />
         <Text style={styles.infoTitle}>
           {label('Барлық операция саны', 'Всего операций', 'Total transactions')}
         </Text>
-        <Text style={styles.pageTitle}>
+        <Text style={styles.statCount}>
           {transactions.length}
         </Text>
       </View>
     </View>
   );
 
+  // АУДАРЫМДАР
   const renderTransfers = () => {
     const transfers = transactions.filter(
       item =>
@@ -312,7 +541,11 @@ export const HomeScreen = ({
 
         {transfers.length === 0 ? (
           <Text style={styles.emptyText}>
-            {label('Әзірге аударым жоқ', 'Пока нет переводов', 'No transfers yet')}
+            {label(
+              'Әзірге аударым жоқ',
+              'Пока нет переводов',
+              'No transfers yet'
+            )}
           </Text>
         ) : (
           transfers.map(renderTransaction)
@@ -321,6 +554,7 @@ export const HomeScreen = ({
     );
   };
 
+  // ЖАҢА МАҚСАТ ҚОСУ
   const handleAddGoal = async () => {
     const amount = Number(goalTarget.replace(',', '.'));
 
@@ -338,29 +572,36 @@ export const HomeScreen = ({
 
     try {
       await addGoal(goalTitle, amount);
+
       setGoalTitle('');
       setGoalTarget('');
       setShowGoalForm(false);
 
       Alert.alert(
         label('Дайын!', 'Готово!', 'Done!'),
-        label('Жинақ мақсаты қосылды.', 'Цель накопления добавлена.', 'Savings goal added.')
+        label(
+          'Жинақ мақсаты қосылды.',
+          'Цель накопления добавлена.',
+          'Savings goal added.'
+        )
       );
     } catch (error) {
-      Alert.alert(
-        label('Қате', 'Ошибка', 'Error'),
-        error instanceof Error ? error.message : String(error)
-      );
+      Alert.alert('Error', error instanceof Error ? error.message : String(error));
     }
   };
 
+  // ЖИНАҚҚА АҚША ҚОСУ
   const handleAddDeposit = async (goalId: string) => {
     const amount = Number(depositAmount.replace(',', '.'));
 
     if (!Number.isFinite(amount) || amount <= 0) {
       Alert.alert(
         label('Қате', 'Ошибка', 'Error'),
-        label('Дұрыс соманы енгіз.', 'Введите правильную сумму.', 'Enter a valid amount.')
+        label(
+          'Дұрыс соманы енгіз.',
+          'Введите правильную сумму.',
+          'Enter a valid amount.'
+        )
       );
       return;
     }
@@ -374,40 +615,45 @@ export const HomeScreen = ({
 
       Alert.alert(
         label('Дайын!', 'Готово!', 'Done!'),
-        label('Ақша жинаққа қосылды.', 'Деньги добавлены в накопление.', 'Money added to savings.')
+        label(
+          'Ақша жинаққа қосылды.',
+          'Деньги добавлены в накопление.',
+          'Money added to savings.'
+        )
       );
     } catch (error) {
-      Alert.alert(
-        label('Қате', 'Ошибка', 'Error'),
-        error instanceof Error ? error.message : String(error)
-      );
+      Alert.alert('Error', error instanceof Error ? error.message : String(error));
     }
   };
 
+  // МАҚСАТТЫ ӨЗГЕРТУ
   const handleEditGoal = async (goalId: string) => {
     const amount = Number(editTarget.replace(',', '.'));
 
     if (!editTitle.trim() || !Number.isFinite(amount) || amount <= 0) {
       Alert.alert(
         label('Қате', 'Ошибка', 'Error'),
-        label('Атауы мен сомасын дұрыс енгіз.', 'Введите правильное название и сумму.', 'Enter a valid name and amount.')
+        label(
+          'Атауы мен сомасын дұрыс енгіз.',
+          'Введите правильное название и сумму.',
+          'Enter a valid name and amount.'
+        )
       );
       return;
     }
 
     try {
       await updateGoal(goalId, editTitle, amount);
+
       setEditingGoalId(null);
       setEditTitle('');
       setEditTarget('');
     } catch (error) {
-      Alert.alert(
-        label('Қате', 'Ошибка', 'Error'),
-        error instanceof Error ? error.message : String(error)
-      );
+      Alert.alert('Error', error instanceof Error ? error.message : String(error));
     }
   };
 
+  // МАҚСАТТЫ ӨШІРУ
   const confirmDeleteGoal = (goalId: string) => {
     Alert.alert(
       label('Жинақты өшіру', 'Удалить накопление', 'Delete savings goal'),
@@ -434,6 +680,7 @@ export const HomeScreen = ({
     );
   };
 
+  // ЖИНАҚТАР БӨЛІМІ
   const renderSavings = () => (
     <View>
       <Text style={styles.pageTitle}>
@@ -444,7 +691,11 @@ export const HomeScreen = ({
         <Ionicons name="trophy-outline" size={38} color={colors.primary} />
 
         <Text style={styles.infoTitle}>
-          {label('Арманың үшін ақша жина!', 'Копи на свою мечту!', 'Save for your dream!')}
+          {label(
+            'Арманың үшін ақша жина!',
+            'Копи на свою мечту!',
+            'Save for your dream!'
+          )}
         </Text>
 
         <Text style={styles.subGreeting}>
@@ -465,6 +716,7 @@ export const HomeScreen = ({
         }}
       >
         <Ionicons name="add-circle-outline" size={22} color="#FFFFFF" />
+
         <Text style={styles.addButtonText}>
           {label('Жаңа мақсат қосу', 'Добавить новую цель', 'Add a new goal')}
         </Text>
@@ -535,21 +787,30 @@ export const HomeScreen = ({
           );
 
           const remaining = Math.max(goal.targetAmount - totalSaved, 0);
+
           const progress = Math.min(
             (totalSaved / goal.targetAmount) * 100,
             100
           );
+
           const remainingPercent = Math.max(100 - progress, 0);
 
           return (
             <View style={styles.goalCard} key={goal.id}>
               <View style={styles.goalHeader}>
                 <View style={styles.goalIcon}>
-                  <Ionicons name="wallet-outline" size={25} color={colors.primary} />
+                  <Ionicons
+                    name="wallet-outline"
+                    size={25}
+                    color={colors.primary}
+                  />
                 </View>
 
                 <View style={styles.goalNameContainer}>
-                  <Text style={styles.goalTitle}>{goal.title}</Text>
+                  <Text style={styles.goalTitle}>
+                    {goal.title}
+                  </Text>
+
                   <Text style={styles.goalDate}>
                     {label('Мақсат сомасы:', 'Цель:', 'Target:')} {formatMoney(goal.targetAmount)}
                   </Text>
@@ -557,19 +818,21 @@ export const HomeScreen = ({
               </View>
 
               <View style={styles.goalMoneyRow}>
-                <View>
+                <View style={styles.goalMoneyItem}>
                   <Text style={styles.goalSmallLabel}>
                     {label('Жиналды', 'Накоплено', 'Saved')}
                   </Text>
+
                   <Text style={styles.goalSaved}>
                     {formatMoney(totalSaved)}
                   </Text>
                 </View>
 
-                <View style={styles.goalRemainingBox}>
+                <View style={[styles.goalMoneyItem, styles.goalRemainingBox]}>
                   <Text style={styles.goalSmallLabel}>
                     {label('Қалды', 'Осталось', 'Remaining')}
                   </Text>
+
                   <Text style={styles.goalRemaining}>
                     {formatMoney(remaining)}
                   </Text>
@@ -589,12 +852,22 @@ export const HomeScreen = ({
                 <Text style={styles.percentText}>
                   {label('Жиналды:', 'Собрано:', 'Completed:')} {progress.toFixed(1)}%
                 </Text>
+
                 <Text style={styles.percentText}>
                   {label('Қалды:', 'Осталось:', 'Left:')} {remainingPercent.toFixed(1)}%
                 </Text>
               </View>
 
-              {editingGoalId === goal.id ? (
+              {progress >= 100 && (
+                <View style={styles.completedBox}>
+                  <Ionicons name="checkmark-circle" size={19} color="#2E7D32" />
+                  <Text style={styles.completedText}>
+                    {label('Мақсат орындалды!', 'Цель достигнута!', 'Goal completed!')}
+                  </Text>
+                </View>
+              )}
+
+              {editingGoalId === goal.id && (
                 <View style={styles.formCard}>
                   <Text style={styles.formTitle}>
                     {label('Мақсатты өзгерту', 'Изменить цель', 'Edit goal')}
@@ -637,7 +910,7 @@ export const HomeScreen = ({
                     </TouchableOpacity>
                   </View>
                 </View>
-              ) : null}
+              )}
 
               {depositGoalId === goal.id && (
                 <View style={styles.formCard}>
@@ -662,14 +935,17 @@ export const HomeScreen = ({
                     placeholderTextColor="#82958B"
                   />
 
-                  <Text style={styles.dateHint}>
-                    <Ionicons name="time-outline" size={14} color={colors.textMuted} />
-                    {' '}{label(
-                      'Күн мен уақыт автоматты түрде сақталады.',
-                      'Дата и время сохраняются автоматически.',
-                      'Date and time are saved automatically.'
-                    )}
-                  </Text>
+                  <View style={styles.dateHint}>
+                    <Ionicons name="time-outline" size={15} color={colors.textMuted} />
+
+                    <Text style={styles.dateHintText}>
+                      {label(
+                        'Күн мен уақыт автоматты түрде сақталады.',
+                        'Дата и время сохраняются автоматически.',
+                        'Date and time are saved automatically.'
+                      )}
+                    </Text>
+                  </View>
 
                   <View style={styles.formButtons}>
                     <TouchableOpacity
@@ -711,9 +987,9 @@ export const HomeScreen = ({
 
                 <TouchableOpacity
                   style={styles.goalActionButton}
-                  onPress={() => setHistoryGoalId(
-                    historyGoalId === goal.id ? null : goal.id
-                  )}
+                  onPress={() => {
+                    setHistoryGoalId(historyGoalId === goal.id ? null : goal.id);
+                  }}
                 >
                   <Ionicons name="time-outline" size={18} color={colors.primary} />
                   <Text style={styles.goalActionText}>
@@ -741,7 +1017,7 @@ export const HomeScreen = ({
                   onPress={() => confirmDeleteGoal(goal.id)}
                 >
                   <Ionicons name="trash-outline" size={18} color="#C62828" />
-                  <Text style={[styles.goalActionText, { color: '#C62828' }]}>
+                  <Text style={[styles.goalActionText, styles.deleteText]}>
                     {label('Өшіру', 'Удалить', 'Delete')}
                   </Text>
                 </TouchableOpacity>
@@ -755,7 +1031,11 @@ export const HomeScreen = ({
 
                   {goal.deposits.length === 0 ? (
                     <Text style={styles.emptyHistory}>
-                      {label('Әзірге ақша салынбаған.', 'Пополнений пока нет.', 'No deposits yet.')}
+                      {label(
+                        'Әзірге ақша салынбаған.',
+                        'Пополнений пока нет.',
+                        'No deposits yet.'
+                      )}
                     </Text>
                   ) : (
                     goal.deposits.map(deposit => (
@@ -764,11 +1044,15 @@ export const HomeScreen = ({
                           <Text style={styles.depositAmount}>
                             + {formatMoney(deposit.amount)}
                           </Text>
+
                           <Text style={styles.depositDate}>
                             {formatDateTime(deposit.date)}
                           </Text>
+
                           {deposit.note ? (
-                            <Text style={styles.depositNote}>{deposit.note}</Text>
+                            <Text style={styles.depositNote}>
+                              {deposit.note}
+                            </Text>
                           ) : null}
                         </View>
                       </View>
@@ -783,6 +1067,7 @@ export const HomeScreen = ({
     </View>
   );
 
+  // ПРОФИЛЬ
   const renderProfile = () => (
     <View>
       <Text style={styles.pageTitle}>
@@ -792,7 +1077,7 @@ export const HomeScreen = ({
       <View style={styles.infoCard}>
         <Ionicons
           name="person-circle-outline"
-          size={55}
+          size={60}
           color={colors.primary}
         />
 
@@ -815,6 +1100,7 @@ export const HomeScreen = ({
     </View>
   );
 
+  // ТӨМЕНГІ МӘЗІР
   const tabs: {
     key: Tab;
     icon: React.ComponentProps<typeof Ionicons>['name'];
@@ -862,6 +1148,7 @@ export const HomeScreen = ({
         keyboardShouldPersistTaps="handled"
       >
         {activeTab === 'home' && renderHome()}
+        {activeTab === 'currency' && renderCurrency()}
         {activeTab === 'stats' && renderStats()}
         {activeTab === 'transfers' && renderTransfers()}
         {activeTab === 'savings' && renderSavings()}
@@ -881,7 +1168,7 @@ export const HomeScreen = ({
             >
               <Ionicons
                 name={active ? tab.activeIcon : tab.icon}
-                size={24}
+                size={23}
                 color={active ? colors.primary : '#82958B'}
               />
 
@@ -904,226 +1191,235 @@ export const HomeScreen = ({
   );
 };
 
+// ДИЗАЙН
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
   },
+
   scroll: {
     flex: 1,
   },
+
   content: {
-    padding: 20,
-    paddingBottom: 28,
+    padding: 18,
+    paddingBottom: 30,
   },
+
   header: {
-    marginTop: 40,
-    marginBottom: 24,
+    marginTop: 35,
+    marginBottom: 22,
   },
+
   greeting: {
-    fontSize: 24,
+    fontSize: 25,
     fontWeight: 'bold',
     color: colors.primary,
   },
+
   subGreeting: {
-    fontSize: 14,
+    fontSize: 13,
     color: colors.textMuted,
     marginTop: 6,
+    lineHeight: 20,
   },
-  card: {
+
+  balanceCard: {
     backgroundColor: colors.primary,
     borderRadius: 22,
     padding: 22,
-    marginBottom: 22,
+    marginBottom: 20,
   },
+
   cardTitle: {
     color: colors.accent,
-    fontSize: 15,
+    fontSize: 14,
   },
+
   cardBalance: {
     color: colors.white,
-    fontSize: 32,
+    fontSize: 30,
     fontWeight: 'bold',
     marginVertical: 14,
   },
+
   statsContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 12,
+    marginTop: 10,
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.15)',
+    borderTopColor: 'rgba(255,255,255,0.18)',
   },
+
   statItem: {
     flex: 1,
     minWidth: 0,
   },
+
   divider: {
     width: 1,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: 'rgba(255,255,255,0.18)',
     marginHorizontal: 12,
   },
+
   statLabel: {
     color: colors.accent,
-    fontSize: 13,
+    fontSize: 12,
   },
+
   statIncome: {
     color: '#81C784',
     fontWeight: 'bold',
-    fontSize: 15,
-    marginTop: 6,
+    fontSize: 14,
+    marginTop: 7,
   },
+
   statExpense: {
-    color: '#E57373',
+    color: '#FF8A80',
     fontWeight: 'bold',
-    fontSize: 15,
-    marginTop: 6,
+    fontSize: 14,
+    marginTop: 7,
   },
-  addButton: {
-    backgroundColor: colors.primary,
-    paddingVertical: 18,
-    paddingHorizontal: 16,
-    borderRadius: 16,
+
+  // ЕКІ БАТЫРМА
+  mainButtonsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 22,
+  },
+
+  mainActionButton: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 58,
+    borderRadius: 15,
+    paddingHorizontal: 8,
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
-    gap: 9,
-    marginBottom: 20,
-    minHeight: 58,
+    gap: 6,
     elevation: 3,
   },
-  addButtonText: {
-    color: colors.white,
-    fontSize: 16,
+
+  addButton: {
+    backgroundColor: colors.primary,
+  },
+
+  currencyButton: {
+    backgroundColor: '#247A63',
+  },
+
+  mainActionText: {
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: 'bold',
+    flexShrink: 1,
+    textAlign: 'center',
   },
-  section: {
-    marginTop: 4,
-  },
+
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 18,
-    gap: 10,
+    marginBottom: 15,
+    gap: 8,
   },
+
   sectionTitle: {
     flex: 1,
     fontSize: 18,
     fontWeight: 'bold',
     color: colors.primary,
   },
+
   allButton: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#E7F1EB',
     paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderRadius: 12,
+    paddingHorizontal: 11,
+    borderRadius: 11,
   },
+
   allButtonText: {
     color: colors.primary,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: 'bold',
-    marginRight: 4,
+    marginRight: 3,
   },
+
   txItem: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.card,
-    padding: 14,
-    borderRadius: 16,
-    marginBottom: 12,
+    padding: 12,
+    borderRadius: 15,
+    marginBottom: 11,
     borderWidth: 1,
     borderColor: colors.border,
   },
+
   txIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 13,
+    width: 43,
+    height: 43,
+    borderRadius: 12,
     backgroundColor: colors.background,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: 10,
   },
+
   txInfo: {
     flex: 1,
     minWidth: 0,
   },
+
   txTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
     color: colors.text,
   },
+
   txDate: {
-    fontSize: 12,
+    fontSize: 11,
     color: colors.textMuted,
     marginTop: 5,
   },
+
+  txAmount: {
+    fontWeight: 'bold',
+    fontSize: 12,
+    marginLeft: 5,
+    flexShrink: 0,
+  },
+
   txIncome: {
     color: '#2E7D32',
-    fontWeight: 'bold',
-    fontSize: 13,
-    marginLeft: 6,
   },
+
   txExpense: {
     color: '#C62828',
-    fontWeight: 'bold',
-    fontSize: 13,
-    marginLeft: 6,
   },
+
   emptyText: {
     color: colors.textMuted,
-    fontSize: 14,
+    fontSize: 13,
     textAlign: 'center',
     padding: 20,
+    lineHeight: 21,
   },
-  bottomBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#E8EEE9',
-    paddingTop: 9,
-    paddingBottom: 8,
-    minHeight: 70,
-    elevation: 12,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-  },
-  tabButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 3,
-  },
-  tabTitle: {
-    fontSize: 10,
-    color: '#82958B',
-    marginTop: 5,
-    textAlign: 'center',
-  },
-  activeTabTitle: {
-    color: colors.primary,
-    fontWeight: 'bold',
-  },
-  activeIndicator: {
-    width: 18,
-    height: 3,
-    borderRadius: 5,
-    backgroundColor: colors.primary,
-    marginTop: 4,
-  },
+
   pageTitle: {
     fontSize: 24,
     fontWeight: 'bold',
     color: colors.primary,
-    marginTop: 35,
-    marginBottom: 22,
+    marginTop: 32,
+    marginBottom: 20,
   },
+
   infoCard: {
     backgroundColor: colors.card,
     borderRadius: 18,
@@ -1133,161 +1429,368 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     gap: 10,
   },
+
   infoTitle: {
     fontSize: 16,
     color: colors.text,
     fontWeight: '600',
   },
+
   statIncomeLarge: {
     color: '#2E7D32',
-    fontSize: 24,
+    fontSize: 23,
     fontWeight: 'bold',
   },
+
   statExpenseLarge: {
     color: '#C62828',
-    fontSize: 24,
+    fontSize: 23,
     fontWeight: 'bold',
   },
+
+  statCount: {
+    color: colors.primary,
+    fontSize: 26,
+    fontWeight: 'bold',
+  },
+
+  // ВАЛЮТА ДИЗАЙНЫ
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 30,
+    paddingVertical: 8,
+  },
+
+  backButtonText: {
+    color: colors.primary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+
+  currencyInfoCard: {
+    backgroundColor: '#E7F1EB',
+    borderRadius: 18,
+    padding: 20,
+    alignItems: 'center',
+    marginBottom: 18,
+    gap: 9,
+  },
+
+  currencyInfoTitle: {
+    fontSize: 16,
+    color: colors.primary,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+
+  currencyInfoSubtitle: {
+    fontSize: 12,
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
+
+  currencyLoading: {
+    padding: 25,
+    alignItems: 'center',
+  },
+
+  currencyError: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    backgroundColor: '#FDECEC',
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 14,
+  },
+
+  currencyErrorText: {
+    flex: 1,
+    color: '#C62828',
+    fontSize: 12,
+  },
+
+  currencyCard: {
+    backgroundColor: colors.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 16,
+    marginBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  currencyLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+
+  currencyFlag: {
+    fontSize: 30,
+  },
+
+  currencyCode: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: colors.primary,
+  },
+
+  currencyName: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 4,
+  },
+
+  currencyRight: {
+    alignItems: 'flex-end',
+  },
+
+  currencyValue: {
+    fontSize: 17,
+    fontWeight: 'bold',
+    color: colors.text,
+  },
+
+  currencyUnit: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 4,
+  },
+
+  currencyUpdateText: {
+    color: colors.textMuted,
+    fontSize: 10,
+    textAlign: 'center',
+    marginTop: 8,
+    marginBottom: 15,
+  },
+
+  refreshButton: {
+    backgroundColor: colors.primary,
+    borderRadius: 14,
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 9,
+    marginTop: 5,
+  },
+
+  refreshButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+
+  currencyDisclaimer: {
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 17,
+    textAlign: 'center',
+    marginTop: 14,
+    marginBottom: 15,
+  },
+
+  // ЖИНАҚТАР
   savingsIntro: {
     backgroundColor: colors.card,
     borderRadius: 18,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: 20,
+    padding: 19,
     marginBottom: 18,
-    gap: 10,
+    gap: 9,
   },
+
   formCard: {
     backgroundColor: '#F4F8F5',
     borderRadius: 16,
-    padding: 16,
-    marginBottom: 18,
+    padding: 15,
+    marginBottom: 17,
     borderWidth: 1,
     borderColor: colors.border,
   },
+
   formTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: 'bold',
     color: colors.primary,
     marginBottom: 12,
   },
+
   input: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    fontSize: 15,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    fontSize: 14,
     color: colors.text,
-    marginBottom: 12,
+    marginBottom: 11,
   },
+
   formButtons: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 4,
+    marginTop: 3,
   },
+
   cancelButton: {
     flex: 1,
     backgroundColor: '#E7EEE9',
-    borderRadius: 12,
+    borderRadius: 11,
     padding: 13,
     alignItems: 'center',
+    justifyContent: 'center',
   },
+
   cancelButtonText: {
     color: colors.primary,
     fontWeight: '600',
+    fontSize: 13,
   },
+
   saveButton: {
     flex: 1,
     backgroundColor: colors.primary,
-    borderRadius: 12,
+    borderRadius: 11,
     padding: 13,
     alignItems: 'center',
+    justifyContent: 'center',
   },
+
   saveButtonText: {
     color: '#FFFFFF',
     fontWeight: 'bold',
+    fontSize: 13,
   },
+
   goalCard: {
     backgroundColor: colors.card,
     borderRadius: 18,
-    padding: 16,
-    marginBottom: 16,
+    padding: 15,
+    marginBottom: 15,
     borderWidth: 1,
     borderColor: colors.border,
   },
+
   goalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 18,
+    marginBottom: 17,
   },
+
   goalIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+    width: 46,
+    height: 46,
+    borderRadius: 13,
     backgroundColor: '#E7F1EB',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: 11,
   },
+
   goalNameContainer: {
     flex: 1,
+    minWidth: 0,
   },
+
   goalTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: 'bold',
     color: colors.text,
   },
+
   goalDate: {
     fontSize: 12,
     color: colors.textMuted,
     marginTop: 5,
   },
+
   goalMoneyRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 14,
+    gap: 8,
   },
+
+  goalMoneyItem: {
+    flex: 1,
+    minWidth: 0,
+  },
+
   goalRemainingBox: {
     alignItems: 'flex-end',
   },
+
   goalSmallLabel: {
     color: colors.textMuted,
-    fontSize: 12,
+    fontSize: 11,
     marginBottom: 5,
   },
+
   goalSaved: {
     color: '#2E7D32',
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: 'bold',
   },
+
   goalRemaining: {
     color: colors.primary,
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: 'bold',
+    textAlign: 'right',
   },
+
   progressBackground: {
     height: 10,
     backgroundColor: '#E4EBE6',
     borderRadius: 10,
     overflow: 'hidden',
   },
+
   progressFill: {
     height: '100%',
     backgroundColor: '#2E8B57',
     borderRadius: 10,
   },
+
   percentRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: 9,
-    marginBottom: 16,
+    marginBottom: 15,
+    gap: 5,
   },
+
   percentText: {
-    fontSize: 11,
+    fontSize: 10,
     color: colors.textMuted,
   },
+
+  completedBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#E7F5E9',
+    padding: 10,
+    borderRadius: 10,
+    gap: 7,
+    marginBottom: 13,
+  },
+
+  completedText: {
+    color: '#2E7D32',
+    fontSize: 13,
+    fontWeight: 'bold',
+  },
+
   goalActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1296,63 +1799,135 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     gap: 8,
   },
+
   goalActionButton: {
+    flexGrow: 1,
+    flexBasis: '42%',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: '#F0F5F1',
-    paddingVertical: 9,
-    paddingHorizontal: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 7,
     borderRadius: 10,
-    gap: 4,
+    gap: 5,
   },
+
   goalActionText: {
     fontSize: 11,
     color: colors.primary,
     fontWeight: '600',
   },
+
+  deleteText: {
+    color: '#C62828',
+  },
+
+  dateHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 12,
+  },
+
+  dateHintText: {
+    flex: 1,
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 17,
+  },
+
   historyBox: {
     backgroundColor: '#F5F8F6',
     borderRadius: 12,
     padding: 13,
     marginTop: 14,
   },
+
   historyTitle: {
     color: colors.primary,
     fontSize: 14,
     fontWeight: 'bold',
     marginBottom: 10,
   },
+
   emptyHistory: {
     color: colors.textMuted,
-    fontSize: 13,
+    fontSize: 12,
     paddingVertical: 8,
   },
+
   depositItem: {
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     paddingVertical: 10,
   },
+
   depositInfo: {
     flex: 1,
   },
+
   depositAmount: {
     color: '#2E7D32',
     fontSize: 15,
     fontWeight: 'bold',
   },
+
   depositDate: {
     color: colors.textMuted,
-    fontSize: 12,
+    fontSize: 11,
     marginTop: 4,
   },
+
   depositNote: {
     color: colors.text,
     fontSize: 12,
     marginTop: 4,
   },
-  dateHint: {
-    color: colors.textMuted,
-    fontSize: 12,
-    marginBottom: 12,
+
+  // ТӨМЕНГІ МӘЗІР
+  bottomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E8EEE9',
+    paddingTop: 9,
+    paddingBottom: 8,
+    minHeight: 68,
+    elevation: 12,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: -3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+  },
+
+  tabButton: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 3,
+  },
+
+  tabTitle: {
+    fontSize: 9,
+    color: '#82958B',
+    marginTop: 5,
+    textAlign: 'center',
+  },
+
+  activeTabTitle: {
+    color: colors.primary,
+    fontWeight: 'bold',
+  },
+
+  activeIndicator: {
+    width: 18,
+    height: 3,
+    borderRadius: 5,
+    backgroundColor: colors.primary,
+    marginTop: 4,
   },
 });

@@ -17,13 +17,21 @@ import { colors } from '../theme/colors';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useTransactions } from '../context/TransactionContext';
 import { useSavings } from '../context/SavingsContext';
+import SettingsScreen from './SettingsScreen';
 
 interface Props {
   onAddTransaction: () => void;
   onOpenTransactions: () => void;
+  onLogout: () => void;
 }
 
-type Tab = 'home' | 'stats' | 'transfers' | 'savings' | 'profile' | 'currency';
+type Tab =
+  | 'home'
+  | 'stats'
+  | 'transfers'
+  | 'savings'
+  | 'profile'
+  | 'currency';
 
 interface CurrencyApiResponse {
   result: string;
@@ -39,6 +47,7 @@ interface CurrencyApiResponse {
 export const HomeScreen = ({
   onAddTransaction,
   onOpenTransactions,
+  onLogout,
 }: Props) => {
   const { t, language } = useLanguage();
 
@@ -277,7 +286,6 @@ export const HomeScreen = ({
         </View>
       </View>
 
-      {/* ЕКІ БАТЫРМА БІР ҚАТАРДА */}
       <View style={styles.mainButtonsRow}>
         <TouchableOpacity
           style={[styles.mainActionButton, styles.addButton]}
@@ -1069,36 +1077,8 @@ export const HomeScreen = ({
 
   // ПРОФИЛЬ
   const renderProfile = () => (
-    <View>
-      <Text style={styles.pageTitle}>
-        {label('Профиль', 'Профиль', 'Profile')}
-      </Text>
-
-      <View style={styles.infoCard}>
-        <Ionicons
-          name="person-circle-outline"
-          size={60}
-          color={colors.primary}
-        />
-
-        <Text style={styles.infoTitle}>
-          {label('Жеке кабинет', 'Личный кабинет', 'Personal account')}
-        </Text>
-
-        <Text style={styles.subGreeting}>
-          {label('Тіл:', 'Язык:', 'Language:')} {language.toUpperCase()}
-        </Text>
-      </View>
-
-      <Text style={styles.emptyText}>
-        {label(
-          'Профиль баптауларын келесі кезеңде қосамыз.',
-          'Настройки профиля добавим на следующем этапе.',
-          'Profile settings will be added in the next stage.'
-        )}
-      </Text>
-    </View>
-  );
+  <SettingsScreen onLogout={onLogout} />
+);
 
   // ТӨМЕНГІ МӘЗІР
   const tabs: {
@@ -1283,7 +1263,6 @@ const styles = StyleSheet.create({
     marginTop: 7,
   },
 
-  // ЕКІ БАТЫРМА
   mainButtonsRow: {
     flexDirection: 'row',
     gap: 10,
@@ -1454,7 +1433,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
 
-  // ВАЛЮТА ДИЗАЙНЫ
   backButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1597,7 +1575,6 @@ const styles = StyleSheet.create({
     marginBottom: 15,
   },
 
-  // ЖИНАҚТАР
   savingsIntro: {
     backgroundColor: colors.card,
     borderRadius: 18,

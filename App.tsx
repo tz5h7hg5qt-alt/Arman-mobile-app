@@ -13,29 +13,33 @@ import { HomeScreen } from './src/screens/HomeScreen';
 import { AddTransactionScreen } from './src/screens/AddTransactionScreen';
 import { TransactionsScreen } from './src/screens/TransactionsScreen';
 
-import { colors } from './src/theme/colors';
 import { LanguageProvider } from './src/i18n/LanguageContext';
 import { TransactionProvider } from './src/context/TransactionContext';
 import { SavingsProvider } from './src/context/SavingsContext';
+import { ThemeProvider, useTheme } from './src/context/ThemeContext';
+
+type Screen =
+  | 'splash'
+  | 'login'
+  | 'signup'
+  | 'home'
+  | 'addTransaction'
+  | 'transactions';
 
 function AppContent() {
-  const [screen, setScreen] = useState<
-    'splash' | 'login' | 'signup' | 'home' | 'addTransaction' | 'transactions'
-  >('splash');
+  const [screen, setScreen] = useState<Screen>('splash');
+  const { colors, isDark } = useTheme();
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView
+      style={[
+        styles.container,
+        { backgroundColor: colors.background },
+      ]}
+    >
       <StatusBar
-        barStyle={
-          screen === 'splash'
-            ? 'light-content'
-            : 'dark-content'
-        }
-        backgroundColor={
-          screen === 'splash'
-            ? colors.primary
-            : colors.background
-        }
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={colors.background}
       />
 
       {screen === 'splash' && (
@@ -60,6 +64,7 @@ function AppContent() {
         <HomeScreen
           onAddTransaction={() => setScreen('addTransaction')}
           onOpenTransactions={() => setScreen('transactions')}
+          onLogout={() => setScreen('login')}
         />
       )}
 
@@ -81,11 +86,13 @@ function AppContent() {
 export default function App() {
   return (
     <LanguageProvider>
-      <TransactionProvider>
-        <SavingsProvider>
-          <AppContent />
-        </SavingsProvider>
-      </TransactionProvider>
+      <ThemeProvider>
+        <TransactionProvider>
+          <SavingsProvider>
+            <AppContent />
+          </SavingsProvider>
+        </TransactionProvider>
+      </ThemeProvider>
     </LanguageProvider>
   );
 }
@@ -93,6 +100,5 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
   },
 });
